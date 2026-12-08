@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mis archivos PDF</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: auto; padding: 16px; }
+  li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid #ddd; overflow-wrap: anywhere; }
+  ul { padding: 0; }
+  button { font: inherit; margin: 6px 0; padding: 6px 14px; border: 1px solid #1d4ed8; border-radius: 20px; background: #fff; color: #1d4ed8; cursor: pointer; }
+  button[aria-pressed="true"], button[aria-expanded="true"] { background: #1d4ed8; color: #fff; }
+  .periodo { display: block; width: 100%; text-align: left; }
+</style>
+</head>
+<body>
+<h1>Mis archivos PDF</h1>
+<nav id="grados" aria-label="Grados"></nav>
+<div id="periodos"></div>
+
+<p id="estado" role="status"></p>
+
+<script>
+// Se detectan solos a partir de https://USUARIO.github.io/REPOSITORIO/
+const usuario = location.hostname.split('.')[0];
+const repo = location.pathname.split('/')[1] && !location.pathname.split('/')[1].includes('.')
+  ? location.pathname.split('/')[1]
+  : location.hostname;
+const $ = id => document.getElementById(id);
+
+// Cambia estas dos líneas según tus cursos
+const GRADOS = [6, 7, 8, 9, 10, 11];
+const PERIODOS = [1, 2, 3, 4];
+
+let rutas = [];            // ej: pdfs/grado-6/periodo-1/guia.pdf
+let gradoActual = GRADOS[0];
+const abiertos = new Set();
+
+function crear(etiqueta, texto) {
+  const el = document.createElement(etiqueta);
+  el.textContent = texto;
+  return el;
+}
+
+function pintar() {
+  $('grados').replaceChildren(...GRADOS.map(g => {
+    const b = crear('button', 'Grado ' + g);
+    b.setAttribute('aria-pressed', g === gradoActual);
+    b.onclick = () => { gradoActual = g; abiertos.clear(); pintar(); $('grados').querySelector('[aria-pressed="true"]').focus(); };
+    return b;
+  }));
+
+  $('periodos').replaceChildren(...PERIODOS.flatMap(p => {
+    const carpeta = `pdfs/grado-${gradoActual}/periodo-${p}/`;
+    const boton = crear('button', 'Período ' + p);
+    const lista = document.createElement('ul');
+    boton.className = 'periodo';
+    boton.setAttribute('aria-expanded', abiertos.has(p));
+    lista.hidden = !abiertos.has(p);
+    boton.onclick = () => {
+      lista.hidden = !lista.hidden;
+      boton.setAttribute('aria-expanded', !lista.hidden);
+      lista.hidden ? abiertos.delete(p) : abiertos.add(p);
+    };
+
+    rutas.filter(r => r.startsWith(carpeta)).forEach(ruta => {
+      const nombre = ruta.slice(carpeta.length);
+      const li = document.createElement('li');
+      const enlace = crear('a', 'Descargar');
+      enlace.href = ruta.split('/').map(encodeURIComponent).join('/');
+      enlace.download = nombre.split('/').pop();
+      li.append(crear('span', nombre), enlace);
+      lista.append(li);
+    });
+    if (!lista.children.length) lista.append(crear('li', 'Sin archivos todavía.'));
+    return [boton, lista];
+  }));
+}
+
+async function listar() {
+  try {
+    const r = await fetch(`https://api.github.com/repos/${usuario}/${repo}/git/trees/HEAD?recursive=1`);
+    if (r.status === 409) return;   // repositorio vacío
+    if (!r.ok) throw new Error(r.status);
+    const datos = await r.json();
+    rutas = datos.tree.map(a => a.path).filter(p => p.toLowerCase().endsWith('.pdf'));
+    pintar();
+  } catch (e) {
+    $('estado').textContent = 'No se pudo cargar la lista. Intenta más tarde.';
+  }
+}
+
+pintar();
+
+listar();
+</script>
+</body>
+</html>
